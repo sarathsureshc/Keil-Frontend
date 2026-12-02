@@ -67,6 +67,7 @@ export default function DailyCollectionEntryPage() {
     const [loading, setLoading] = useState(false);
     const [routes, setRoutes] = useState<any[]>([]);
     const [selectedRouteId, setSelectedRouteId] = useState('');
+    const [routeIdsWithFacilities, setRouteIdsWithFacilities] = useState<Set<string> | null>(null); // null: list every route
     const [assignedHces, setAssignedHces] = useState<any[]>([]);
     const [employees, setEmployees] = useState<any[]>([]);
     const [vehicles, setVehicles] = useState<any[]>([]);
@@ -232,6 +233,19 @@ export default function DailyCollectionEntryPage() {
     useEffect(() => {
         fetchInitialData();
     }, []);
+
+    // Only routes with facilities in the date's monthly plan are offered (transport / line routes have none)
+    const collectionMonth = (headerData.collection_date || '').slice(0, 7);
+    useEffect(() => {
+        if (!currentCompanyId || !/^\d{4}-\d{2}$/.test(collectionMonth)) return;
+        fetch(`${ASSIGN_API}/routes?company_id=${currentCompanyId}&month=${collectionMonth}`, {
+            headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+        })
+            .then(r => r.json())
+            .then(d => setRouteIdsWithFacilities(d.success && Array.isArray(d.data) ? new Set(d.data) : null))
+            .catch(() => setRouteIdsWithFacilities(null)); // on failure, fall back to every route
+    }, [currentCompanyId, collectionMonth]);
+    const routeChoices = routes.filter(r => !routeIdsWithFacilities || routeIdsWithFacilities.has(r.id) || r.id === selectedRouteId);
 
     const fetchInitialData = async () => {
         const token = localStorage.getItem('token');
@@ -889,7 +903,7 @@ export default function DailyCollectionEntryPage() {
                                     <SelectValue placeholder="Switch to specific route" />
                                 </SelectTrigger>
                                 <SelectContent className="bg-white border-primary/20">
-                                    {routes.map(r => (
+                                    {routeChoices.map(r => (
                                         <SelectItem key={r.id} value={r.id}>{r.route_name}</SelectItem>
                                     ))}
                                 </SelectContent>
@@ -1160,6 +1174,15 @@ export default function DailyCollectionEntryPage() {
                                             </tr>
                                         );
                                     })}
+                                    {!loading && dayHces.length === 0 && (
+                                        <tr>
+                                            <td colSpan={5} className="px-6 py-10 text-center text-xs font-semibold text-muted-foreground">
+                                                {assignedHces.length
+                                                    ? `No facilities on this route for ${weekday}. Tick "Show all days" or pick another date.`
+                                                    : 'No facilities are assigned to this route. Add them in Route Assignments, or pick another route.'}
+                                            </td>
+                                        </tr>
+                                    )}
                                 </tbody>
                             </table>
                         </div>
